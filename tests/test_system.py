@@ -291,6 +291,52 @@ class HusseinAhmedProjectIntegrationTests(unittest.TestCase):
         status, monthly, _ = self.request("/api/monthly-fees?search=9001")
         self.assertEqual(monthly, [])
 
+    def test_marks_validation_rejects_invalid_values_without_overwriting(self):
+        student_id = self.create_student()
+        base = {"StudentID": student_id, "Subject": "Math", "ExamName": "Validation", "Mark": 17, "MaxMark": 20}
+        status, body, _ = self.request("/api/marks", method="POST", data=base)
+        self.assertEqual(status, 200, body)
+        mark_id = body["MarkID"]
+        invalid_values = [
+            {"Mark": -1}, {"Mark": 21}, {"Mark": None}, {"Mark": ""},
+            {"Mark": "not a number"}, {"Mark": "NaN"}, {"Mark": "Infinity"},
+            {"Mark": True}, {"Mark": []}, {"MaxMark": 0}, {"MaxMark": -20},
+            {"MaxMark": "NaN"}, {"MaxMark": "Infinity"}, {"MaxMark": False},
+        ]
+        for invalid in invalid_values:
+            with self.subTest(invalid=invalid):
+                status, body, _ = self.request("/api/marks", method="POST", data={**base, **invalid})
+                self.assertEqual(status, 400, body)
+        status, body, _ = self.request("/api/marks", method="POST", data={**base, "ExamName": "Invalid new", "Mark": -1})
+        self.assertEqual(status, 400, body)
+        status, rows, _ = self.request(f"/api/marks?student={student_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["MarkID"], mark_id)
+        self.assertEqual(rows[0]["Mark"], 17)
+        self.assertEqual(rows[0]["MaxMark"], 20)
+
+    def test_marks_validation_accepts_zero_full_decimal_and_default_max(self):
+        student_id = self.create_student()
+        cases = [
+            ("Zero", 0, 20, 0, 20),
+            ("Full", 20, 20, 20, 20),
+            ("Decimal", "17.5", "20", 17.5, 20),
+            ("Default", 100, None, 100, 100),
+        ]
+        for exam, mark, maximum, expected_mark, expected_max in cases:
+            with self.subTest(exam=exam):
+                data = {"StudentID": student_id, "Subject": "Math", "ExamName": exam, "Mark": mark}
+                if maximum is not None:
+                    data["MaxMark"] = maximum
+                status, body, _ = self.request("/api/marks", method="POST", data=data)
+                self.assertEqual(status, 200, body)
+                status, rows, _ = self.request(f"/api/marks?student={student_id}")
+                self.assertEqual(status, 200)
+                row = next(row for row in rows if row["MarkID"] == body["MarkID"])
+                self.assertEqual(row["Mark"], expected_mark)
+                self.assertEqual(row["MaxMark"], expected_max)
+
     def test_pythonanywhere_wsgi_adapter(self):
         status, body, headers = self.wsgi_request("/api/health")
         self.assertEqual(status, 200)
