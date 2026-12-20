@@ -14,6 +14,7 @@ import base64
 import io
 import hashlib
 import secrets
+import math
 BACKUP_DIR = os.path.abspath(
     os.environ.get("AFAQ_BACKUP_DIR", os.path.join(os.path.dirname(DB_PATH), "backups"))
 )
@@ -2525,8 +2526,21 @@ class APIHandler(BaseHTTPRequestHandler):
             else:
                 subject = (data.get('Subject') or '').strip() or 'المادة'
                 teacher_id = data.get('TeacherUserID') or user['UserID']
-            mark = data.get('Mark')
-            max_mark = data.get('MaxMark') or 100
+            raw_mark = data.get('Mark')
+            raw_max = data.get('MaxMark')
+            if raw_max is None or raw_max == '':
+                raw_max = 100
+            try:
+                if isinstance(raw_mark, bool) or isinstance(raw_max, bool):
+                    raise ValueError('Boolean is not a mark')
+                mark = float(raw_mark)
+                max_mark = float(raw_max)
+            except (TypeError, ValueError, OverflowError):
+                self.send_json({"error":"أدخل علامة ونهاية عظمى رقميتين صحيحتين"}, 400); return
+            if not math.isfinite(mark) or not math.isfinite(max_mark) or max_mark <= 0:
+                self.send_json({"error":"يجب أن تكون العلامة رقماً محدوداً والنهاية العظمى أكبر من صفر"}, 400); return
+            if mark < 0 or mark > max_mark:
+                self.send_json({"error":"يجب أن تكون العلامة بين صفر والنهاية العظمى"}, 400); return
             exam = data.get('ExamName') or 'علامة'
             notes = data.get('Notes') or ''
             existing = query_db('SELECT MarkID FROM StudentMarks WHERE StudentID=? AND TeacherUserID=? AND Subject=? AND ExamName=?', (sid, teacher_id, subject, exam), one=True)
